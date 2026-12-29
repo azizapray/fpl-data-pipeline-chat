@@ -37,6 +37,47 @@ def get_source_counts(conn, response_id):
         "players": result[2],
     }
 
+def get_source_ids(conn, response_id):
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT payload
+            FROM raw_api_responses
+            WHERE id = %s;
+            """,
+            (response_id,),
+        )
+        result = cur.fetchone()
+
+    if result is None:
+        raise ValueError(
+            f"Raw response with ID {response_id} was not found."
+        )
+
+    payload = result[0]
+
+    source_keys = {
+        "teams": "teams",
+        "positions": "element_types",
+        "players": "elements",
+    }
+
+    source_ids = {}
+
+    for table, payload_key in source_keys.items():
+        items = payload.get(payload_key)
+
+        if not isinstance(items, list):
+            raise ValueError(
+                f"Invalid or missing '{payload_key}' "
+                f"array in raw response {response_id}."
+            )
+
+        source_ids[table] = {
+            item["id"] for item in items
+        }
+
+    return source_ids
 
 def get_target_counts(conn):
     queries = {
@@ -54,6 +95,24 @@ def get_target_counts(conn):
 
     return counts
 
+def get_target_ids(conn):
+    queries = {
+        "teams": "SELECT id FROM teams;",
+        "positions": "SELECT id FROM positions;",
+        "players": "SELECT id FROM players;",
+    }
+
+    target_ids = {}
+
+    with conn.cursor() as cur:
+        for table, query in queries.items():
+            cur.execute(query)
+
+            target_ids[table] = {
+                row[0] for row in cur.fetchall()
+            }
+
+    return target_ids
 
 def run_check(conn, name, query):
     with conn.cursor() as cur:
@@ -89,6 +148,35 @@ def validate_reconciliation(source_counts, target_counts):
 
     return results
 
+def validate_id_reconciliation(source_ids, target_ids):
+    print("\nEXACT ID RECONCILIATION")
+
+    results = []
+
+    for table in ("teams", "positions", "players"):
+        source = source_ids[table]
+        target = target_ids[table]
+
+        missing_ids = source - target
+        unexpected_ids = target - source
+
+        passed = not missing_ids and not unexpected_ids
+        status = "PASS" if passed else "FAIL"
+
+        print(
+            f"[{status}] {table.title()}: "
+            f"source={len(source)}, target={len(target)}"
+        )
+
+        if missing_ids:
+            print(f"  Missing IDs: {sorted(missing_ids)}")
+
+        if unexpected_ids:
+            print(f"  Unexpected IDs: {sorted(unexpected_ids)}")
+
+        results.append(passed)
+
+    return results
 
 def validate_integrity(conn):
     print("\nDATA INTEGRITY CHECKS")
@@ -188,9 +276,21 @@ def validate_data(response_id):
             target_counts,
         )
 
+        source_ids = get_source_ids(conn, response_id)
+        target_ids = get_target_ids(conn)
+
+        id_reconciliation_results = validate_id_reconciliation(
+            source_ids,
+            target_ids,
+        )
+
         integrity_results = validate_integrity(conn)
 
-    results = reconciliation_results + integrity_results
+    results = (
+        reconciliation_results
+        + id_reconciliation_results
+        + integrity_results
+    )
 
     passed_count = sum(results)
     failed_count = len(results) - passed_count

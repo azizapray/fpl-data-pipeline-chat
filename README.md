@@ -1,8 +1,8 @@
-# FPL Data Pipeline — V1
+# FPL Data Pipeline — V2
 
-An end-to-end data pipeline built with Python and PostgreSQL to ingest Fantasy Premier League (FPL) API data, preserve raw JSON responses, transform selected entities into relational tables, and validate data quality.
+An end-to-end data pipeline built with Python and PostgreSQL to ingest Fantasy Premier League (FPL) API data, preserve raw JSON responses, transform selected entities into relational tables, and validate data quality through count reconciliation, exact ID reconciliation, and integrity checks.
 
-**Status:** V1 implemented and tested successfully.
+**Status:** V2 implemented. Positive, negative mismatch detection, and end-to-end tests passed.
 
 ## Architecture
 
@@ -46,6 +46,8 @@ run_pipeline.py
 - Uses primary keys, foreign keys, NOT NULL, and CHECK constraints.
 - Uses `ON CONFLICT DO UPDATE` for repeatable transformations.
 - Reconciles source and target row counts.
+- Reconciles exact source and target ID sets.
+- Detects missing IDs and unexpected IDs.
 - Runs data integrity checks.
 - Uses exit codes to communicate success and failure.
 - Orchestrates all stages through one command.
@@ -65,6 +67,52 @@ Then run:
 ```bash
 python run_pipeline.py
 ```
+
+## V2 results
+
+V2 introduces exact source-to-target ID reconciliation.
+
+The validator compares IDs extracted from the raw JSONB response
+against IDs stored in the structured tables.
+
+| Validation | Checks | Result |
+|---|---:|---|
+| Count reconciliation | 3 | Passed |
+| Exact ID reconciliation | 3 | Passed |
+| Data integrity | 7 | Passed |
+| Total | 13 | Passed |
+
+### Negative CLI test
+
+A simulated integrity validation failure was used to verify CLI behavior.
+
+| Metric | Result |
+|---|---|
+| Passed checks | 6 |
+| Failed checks | 1 |
+| Validation result | VALIDATION FAILED |
+| Process exit code | 1 |
+
+### Tested capabilities
+
+- Exact source/target ID matching.
+- Detection of missing IDs.
+- Detection of unexpected IDs.
+- Detection of mismatched IDs even when row counts are equal.
+- CLI exit code 0 for successful validation.
+- CLI exit code 1 for failed validation.
+- End-to-end ingestion, transformation, and validation.
+
+### Latest end-to-end test
+
+| Metric | Result |
+|---|---:|
+| Raw response ID | 5 |
+| Teams | 20 |
+| Positions | 4 |
+| Players | 686 |
+| Validation checks | 13/13 passed |
+| Pipeline exit code | 0 |
 
 ## V1 results
 
@@ -109,16 +157,21 @@ fpl-data-pipeline/
 
 ## Known limitations and next steps
 
-V1 reconciliation compares row counts, not exact source/target ID sets. Structured tables represent current state rather than historical snapshots. Retry policies, run-history logging, scheduling, and live gameweek ingestion are not yet implemented.
+V2 validates the current structured data against a selected raw API response
+using row-count reconciliation, exact ID reconciliation, and integrity checks.
+
+Structured tables represent current state rather than historical snapshots.
+Pipeline execution logging, retry policies, and automated test suites
+are not yet implemented.
 
 Planned improvements:
-1. Exact source/target key-set reconciliation.
-2. Pipeline execution logging and run metadata.
-3. Retry/backoff and improved failure handling.
+
+1. Pipeline execution logging and run metadata.
+2. Error handling, retry, and timeout improvements.
+3. Automated testing with Pytest.
 4. Historical player snapshots.
 5. Live gameweek data ingestion.
 6. Automated scheduling and monitoring.
-7. Automated unit and integration tests.
 
 ## Responsible use
 
